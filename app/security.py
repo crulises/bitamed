@@ -110,11 +110,19 @@ def hash_ip(ip: str | None) -> str | None:
     """Pseudonymise a client IP for the audit and access logs.
 
     Raw IPs are personal data and we have no use for them beyond "was this the
-    same visitor". A salted hash answers that and nothing else.
+    same visitor". A keyed hash answers that and nothing else.
+
+    HMAC rather than sha256(salt + ip) so it is built the same way as
+    hash_token. Be clear about what it buys: the IPv4 space is only 2**32
+    values, so anyone who learns the key can enumerate it either way. The
+    protection is keeping ip_hash_salt out of the database and out of dumps.
+    See docs/security/ip-hashing.md.
     """
     if not ip:
         return None
-    return hashlib.sha256((settings.ip_hash_salt + ip).encode()).hexdigest()[:32]
+    return hmac.new(
+        settings.ip_hash_salt.encode(), ip.encode(), hashlib.sha256
+    ).hexdigest()[:32]
 
 
 def password_problems(password: str) -> list[str]:

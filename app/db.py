@@ -15,5 +15,18 @@ async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """One transaction per request: commit if the handler returns, roll back if
+    it raises.
+
+    Rows that must survive a failed request (denied access, failed login) do
+    not belong here. They go through app.audit.record_independent, which uses
+    its own session, because everything written through this one is discarded
+    when the handler raises an HTTPException.
+    """
     async with async_session() as session:
-        yield session
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise

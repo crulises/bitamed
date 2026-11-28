@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import async_session
 from app.models.identity import AuditLog
 
 
@@ -75,3 +76,35 @@ async def record(
             ip_hash=ip_hash,
         )
     )
+
+
+async def record_independent(
+    *,
+    action: str,
+    actor_id: uuid.UUID | None = None,
+    logbook_id: uuid.UUID | None = None,
+    entity_type: str | None = None,
+    entity_id: uuid.UUID | None = None,
+    detail: dict[str, Any] | None = None,
+    ip_hash: str | None = None,
+) -> None:
+    """Append an audit entry in its own transaction, committed immediately.
+
+    For events that happen precisely because the request is about to fail: a
+    denied permission, a rejected login. In the request transaction those rows
+    would roll back together with the error, and they are the rows an
+    investigation needs most. Use `record` for everything else, so that an
+    action and its audit row stay atomic.
+    """
+    async with async_session() as session:
+        await record(
+            session,
+            action=action,
+            actor_id=actor_id,
+            logbook_id=logbook_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            detail=detail,
+            ip_hash=ip_hash,
+        )
+        await session.commit()

@@ -21,7 +21,7 @@ from fastapi import Depends, HTTPException, Path, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit import AuditAction, record
+from app.audit import AuditAction, record_independent
 from app.auth.permissions import AccessContext, Permission
 from app.auth.sessions import SessionData, load_session
 from app.config import settings
@@ -132,12 +132,12 @@ def require(*permissions: Permission) -> Callable:
     async def _dep(
         request: Request,
         access: Annotated[AccessContext, Depends(get_access_context)],
-        db: Annotated[AsyncSession, Depends(get_db)],
     ) -> AccessContext:
         missing = [p for p in permissions if not access.can(p)]
         if missing:
-            await record(
-                db,
+            # Own transaction: the request is about to fail with a 403, which
+            # would roll back an audit row written through `db`.
+            await record_independent(
                 action=AuditAction.PERMISSION_DENIED,
                 actor_id=access.user_id,  # type: ignore[arg-type]
                 logbook_id=access.logbook_id,  # type: ignore[arg-type]

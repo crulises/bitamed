@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from sqlalchemy import select
 
-from app.audit import AuditAction, record
+from app.audit import AuditAction, record, record_independent
 from app.auth.dependencies import (
     CsrfChecked,
     CurrentUser,
@@ -287,8 +287,9 @@ async def login(
     if not ok or user is None or not user.can_log_in:
         await register_failed_login(f"email:{email}")
         await register_failed_login(f"ip:{ip}")
-        await record(
-            db, action=AuditAction.LOGIN_FAILED,
+        # Own transaction: the 401 below would roll this row back otherwise.
+        await record_independent(
+            action=AuditAction.LOGIN_FAILED,
             actor_id=user.id if user else None,
             detail={"email": email}, ip_hash=ip,
         )

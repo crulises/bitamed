@@ -133,7 +133,7 @@ def test_revoked_consent_blocks_every_write_even_for_owner():
         assert not a.can(p), f"{p} debería estar bloqueado sin consentimiento"
 
 
-def test_revoked_consent_never_blocks_creating_a_share():
+def test_revoked_consent_blocks_creating_a_share():
     a = ctx(MembershipRole.EDITOR, LogbookStatus.CONSENT_REVOKED)
     assert not a.can(Permission.CREATE_SHARE)
 

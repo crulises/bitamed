@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import (
 
 from app.config import settings
 
-engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+# hide_parameters keeps bound values out of exception messages and therefore
+# out of logs: a failed INSERT would otherwise print the row it was writing.
+engine = create_async_engine(
+    settings.database_url, pool_pre_ping=True, hide_parameters=True
+)
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 

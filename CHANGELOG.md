@@ -6,6 +6,8 @@ branches merge into `dev`, and stamped with a version by `make bump-patch`
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-11-28
+
 ### Added
 - `make` entry point: setup, migrate, seed, bootstrap, admin creation, demo data, backup and restore test.
 - Operator CLI (`python -m app.cli`): legal texts (draft v0.1.0 in es, pt, en), instance admin, demo data.

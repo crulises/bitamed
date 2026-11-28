@@ -39,7 +39,9 @@ $$ SELECT public.unaccent('public.unaccent', $1) $$;
 CREATE OR REPLACE FUNCTION normalize_label(text)
 RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS
-$$ SELECT regexp_replace(lower(immutable_unaccent($1)), '\s+', ' ', 'g') $$;
+-- Schema-qualified so pg_restore (empty search_path) can rebuild generated
+-- columns that use it (migration 0005).
+$$ SELECT regexp_replace(lower(public.immutable_unaccent($1)), '\s+', ' ', 'g') $$;
 
 
 -- =============================================================================

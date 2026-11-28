@@ -151,6 +151,17 @@ CREATE TABLE legal_document (
     UNIQUE (kind, lang, version)
 );
 
+-- registration_request is defined above legal_document, so what a pending
+-- request carries is added here (migration 0003). The hash lives only while
+-- the request is pending, and the CHECK enforces it.
+ALTER TABLE registration_request
+    ADD COLUMN password_hash       text,
+    ADD COLUMN locale              text NOT NULL DEFAULT 'es',
+    ADD COLUMN terms_document_id   uuid NOT NULL REFERENCES legal_document(id),
+    ADD COLUMN ip_hash             text,
+    ADD CONSTRAINT registration_request_hash_while_pending_ck
+        CHECK ((reviewed_at IS NULL) = (password_hash IS NOT NULL));
+
 -- Accepted by a USER, at signup. Covers the user <-> operator relationship.
 CREATE TABLE terms_acceptance (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),

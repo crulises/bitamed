@@ -57,6 +57,15 @@ class RegistrationRequest(Base):
     approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # What approval needs to create the account. The hash exists only while the
+    # request is pending (enforced by a CHECK) and is cleared on review.
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    locale: Mapped[str] = mapped_column(Text, default="es")
+    terms_document_id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("legal_document.id")
+    )
+    ip_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+
 
 class LegalDocument(Base):
     """A versioned legal text. Published rows are immutable.

@@ -13,6 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.audit import AuditAction, record, record_independent
 from app.auth.dependencies import (
@@ -99,12 +100,13 @@ async def register(
         raise HTTPException(400, " ".join(problems))
 
     email = email.strip().lower()
+    display_name = display_name.strip()
     terms = await _current_legal(db, LegalKind.TERMS, locale)
     ip = client_ip_hash(request)
 
-    existing = (
-        await db.execute(select(UserAccount).where(UserAccount.email == email))
-    ).scalar_one_or_none()
+    # Hash before looking anything up, so a request for an email that already
+    # exists spends the same time as one for a new email.
+    pw_hash = hash_password(password)
 
     # Same response either way. A signup form that says "ese email ya existe"
     # is an account enumeration oracle, and here the accounts belong to people
@@ -113,45 +115,65 @@ async def register(
         "status": "pending",
         "message": "Recibimos tu solicitud. Te avisamos por correo cuando esté aprobada.",
     }
+
+    existing = (
+        await db.execute(select(UserAccount.id).where(UserAccount.email == email))
+    ).scalar_one_or_none()
     if existing is not None:
         return generic
 
     if settings.allow_open_registration:
-        user = UserAccount(
-            email=email,
-            password_hash=hash_password(password),
-            display_name=display_name.strip(),
-            locale=locale,
-            timezone=settings.default_timezone,
-            status=UserStatus.ACTIVE,
-            is_instance_admin=False,
-        )
-        db.add(user)
-        await db.flush()
+        # ON CONFLICT rather than check-then-insert: two concurrent signups
+        # for one email must not turn into a 500 that reveals the collision.
+        user_id = (
+            await db.execute(
+                pg_insert(UserAccount)
+                .values(
+                    email=email,
+                    password_hash=pw_hash,
+                    display_name=display_name,
+                    locale=locale,
+                    timezone=settings.default_timezone,
+                    status=UserStatus.ACTIVE,
+                    is_instance_admin=False,
+                )
+                .on_conflict_do_nothing(index_elements=["email"])
+                .returning(UserAccount.id)
+            )
+        ).scalar_one_or_none()
+        if user_id is None:
+            return generic
         db.add(
             TermsAcceptance(
-                user_id=user.id,
+                user_id=user_id,
                 legal_document_id=terms.id,
                 ip_hash=ip,
                 user_agent=request.headers.get("user-agent"),
             )
         )
         await record(
-            db, action=AuditAction.USER_REGISTERED, actor_id=user.id,
-            entity_type="user_account", entity_id=user.id, ip_hash=ip,
+            db, action=AuditAction.USER_REGISTERED, actor_id=user_id,
+            entity_type="user_account", entity_id=user_id, ip_hash=ip,
         )
         return {"status": "active", "message": "Cuenta creada."}
 
-    # Closed instance: park the request until an admin approves it. The
-    # password hash rides along so approval does not need a second round trip.
-    db.add(
-        RegistrationRequest(
+    # Closed instance: park the request until an admin approves it. A second
+    # request for an email that is already pending hits the partial unique
+    # index; DO NOTHING turns that into the same generic answer.
+    await db.execute(
+        pg_insert(RegistrationRequest)
+        .values(
             email=email,
-            display_name=display_name.strip(),
-            note=(
-                f"{note.strip()}\n[pwhash:{hash_password(password)}]"
-                f"\n[locale:{locale}][terms:{terms.id}][ip:{ip}]"
-            ),
+            display_name=display_name,
+            note=note.strip() or None,
+            password_hash=pw_hash,
+            locale=locale,
+            terms_document_id=terms.id,
+            ip_hash=ip,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["email"],
+            index_where=RegistrationRequest.reviewed_at.is_(None),
         )
     )
     return generic
@@ -172,8 +194,7 @@ async def list_registrations(admin: InstanceAdmin, db: Db) -> list[dict]:
             "email": r.email,
             "display_name": r.display_name,
             "requested_at": r.requested_at.isoformat(),
-            # The stashed password hash is never echoed back.
-            "note": (r.note or "").split("\n[pwhash:")[0],
+            "note": r.note,
         }
         for r in rows
     ]
@@ -191,19 +212,11 @@ async def approve_registration(
     if req is None or req.reviewed_at is not None:
         raise HTTPException(404, "Solicitud no encontrada o ya revisada.")
 
-    note = req.note or ""
-    try:
-        pwhash = note.split("[pwhash:")[1].split("]")[0]
-        locale = note.split("[locale:")[1].split("]")[0]
-        terms_id = uuid.UUID(note.split("[terms:")[1].split("]")[0])
-    except (IndexError, ValueError):
-        raise HTTPException(400, "La solicitud está incompleta. Pedile que se registre de nuevo.")
-
     user = UserAccount(
         email=req.email,
-        password_hash=pwhash,
+        password_hash=req.password_hash,
         display_name=req.display_name,
-        locale=locale,
+        locale=req.locale,
         timezone=settings.default_timezone,
         status=UserStatus.ACTIVE,
         is_instance_admin=False,
@@ -211,13 +224,19 @@ async def approve_registration(
     db.add(user)
     await db.flush()
 
-    db.add(TermsAcceptance(user_id=user.id, legal_document_id=terms_id))
+    db.add(
+        TermsAcceptance(
+            user_id=user.id,
+            legal_document_id=req.terms_document_id,
+            ip_hash=req.ip_hash,
+        )
+    )
 
     req.reviewed_at = datetime.now(UTC)
     req.reviewed_by = admin.id
     req.approved = True
     # The password hash is dropped once the account exists.
-    req.note = note.split("\n[pwhash:")[0]
+    req.password_hash = None
 
     await record(
         db, action=AuditAction.USER_APPROVED, actor_id=admin.id,
@@ -244,7 +263,7 @@ async def reject_registration(
     req.reviewed_by = admin.id
     req.approved = False
     req.rejection_reason = reason.strip() or None
-    req.note = (req.note or "").split("\n[pwhash:")[0]
+    req.password_hash = None
 
     await record(
         db, action=AuditAction.USER_REJECTED, actor_id=admin.id,

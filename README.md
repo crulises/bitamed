@@ -46,11 +46,13 @@ docker compose exec app alembic -c db/alembic.ini upgrade head
 
 ```
 app/            FastAPI application
-  main.py         routes, app factory
-  worker.py       arq WorkerSettings
-  ingestion/      preprocessing, OCR, extraction
+  main.py         app factory, middleware
   auth/           sessions, roles, permission checks
-  sharing/        token generation, PIN, scope resolution
+  logbooks/       membership, invitations (routes still a stub)
+  models/         SQLAlchemy models for the auth layer
+  worker.py       arq WorkerSettings          (planned, phase 1)
+  ingestion/      preprocessing, OCR, extraction (planned, phase 1)
+  sharing/        token generation, PIN, scope  (planned, phase 3)
 templates/      Jinja2 + HTMX
 static/         Tailwind source and build output
 db/
@@ -77,4 +79,9 @@ docs/
 
 ## Status
 
-Schema and development environment. No application code yet.
+Schema, development environment and the authentication and permission layer
+(sessions, registration with admin approval, role matrix, audit log). Logbook
+and invitation endpoints, ingestion and shares are not built yet.
+
+Tests: `docker compose exec app pytest tests/ -q`. The database tests need a
+disposable Postgres and are skipped unless `TEST_DATABASE_URL` is set.

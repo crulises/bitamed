@@ -219,3 +219,6 @@ __marimo__/
 
 # Local-only project notes and decision log (not published)
 docs/
+
+# Local database backups
+backups/

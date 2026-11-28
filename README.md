@@ -11,35 +11,26 @@ Not a medical device. It records and organizes; it does not interpret.
 Requires Docker Desktop (macOS) or Docker Engine under WSL2 (Windows).
 
 ```bash
-cp .env.example .env
-# edit SECRET_KEY and IP_HASH_SALT:  openssl rand -hex 32
-docker compose up -d
-docker compose exec app alembic -c db/alembic.ini upgrade head
-docker compose exec app psql postgresql://bitamed:bitamed@db:5432/bitamed -f db/seed_analytes.sql
-docker compose logs -f app
+make setup                                   # .env, containers, migrations, analytes, legal texts
+make admin-crear EMAIL=you@example.com       # your instance admin (asks for a password)
+make demo                                    # optional: fake data, demo-*@example.test / demo-password-123
 ```
 
-- App: http://localhost:8000
-- MinIO console: http://localhost:9001 (bitamed / bitamed-dev-secret)
+- API docs and test console: http://localhost:8000/docs
+- `make help` lists every target: `up`, `down`, `logs`, `psql`, `test`, `test-db`, `lint`, `backup`, `restore-test`, `demo-reset`.
+- `make demo-reset` drops the development database and rebuilds it with demo data.
+- MinIO (phase 1) is not started by `make up`; use `make up-all` once its image is reachable.
 - Mail catcher: `docker compose --profile tools up -d mailpit` then http://localhost:8025
 - Tailwind watch: `docker compose --profile frontend up -d css`
 
-Postgres starts empty on a fresh volume. Nothing runs against it
-automatically — the two commands above build the schema and load the
-analyte vocabulary. `db/schema.sql` is a regenerated reference of the full
-schema, not something that gets executed. To start over from scratch:
-
-```bash
-docker compose down -v && docker compose up -d
-docker compose exec app alembic -c db/alembic.ini upgrade head
-docker compose exec app psql postgresql://bitamed:bitamed@db:5432/bitamed -f db/seed_analytes.sql
-```
+`db/schema.sql` is a regenerated reference of the full schema, not something
+that gets executed; Alembic owns the migrations.
 
 New migration:
 
 ```bash
-docker compose exec app alembic -c db/alembic.ini revision -m "..." --rev-id 0003
-docker compose exec app alembic -c db/alembic.ini upgrade head
+docker compose exec app alembic -c db/alembic.ini revision -m "..." --rev-id 0006
+make migrate
 ```
 
 ## Layout

@@ -46,8 +46,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # --- dev -------------------------------------------------------------------
 FROM base AS dev
 
-RUN pip install --no-cache-dir \
-        watchfiles ruff mypy pytest pytest-asyncio httpx
+COPY requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
 ENV PYTHONPATH=/srv
 EXPOSE 8000

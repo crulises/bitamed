@@ -1,0 +1,6 @@
+# Tool configuration only. Dependencies live in requirements*.txt because the
+# Docker image installs from them directly.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

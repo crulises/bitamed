@@ -33,12 +33,13 @@ from app.security import constant_time_equals, hash_ip
 
 
 def client_ip_hash(request: Request) -> str | None:
-    # X-Forwarded-For is only trusted because uvicorn runs with
-    # --proxy-headers behind our own reverse proxy.
-    forwarded = request.headers.get("x-forwarded-for")
-    ip = forwarded.split(",")[0].strip() if forwarded else (
-        request.client.host if request.client else None
-    )
+    # Deliberately does not read X-Forwarded-For. The first entry of that
+    # header is whatever the client sent, so trusting it lets anyone rotate
+    # their "address" and walk around the IP throttle. uvicorn's proxy-headers
+    # handling already rewrites request.client from the header, honouring it
+    # only when the connection comes from FORWARDED_ALLOW_IPS and picking the
+    # entry our own proxy appended.
+    ip = request.client.host if request.client else None
     return hash_ip(ip)
 
 

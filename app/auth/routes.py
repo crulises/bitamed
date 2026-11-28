@@ -338,7 +338,10 @@ async def login(
 
 
 @router.post("/logout")
-async def logout(request: Request, response: Response, db: Db, user: CurrentUser) -> dict:
+async def logout(
+    request: Request, response: Response, db: Db, user: CurrentUser,
+    _csrf: CsrfChecked = None,
+) -> dict:
     raw_sid = request.cookies.get(settings.session_cookie_name)
     if raw_sid:
         await destroy_session(raw_sid)

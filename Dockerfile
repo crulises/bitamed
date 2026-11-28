@@ -64,6 +64,7 @@ COPY --chown=bitamed:bitamed ./app       /srv/app
 COPY --chown=bitamed:bitamed ./templates /srv/templates
 COPY --chown=bitamed:bitamed ./static    /srv/static
 COPY --chown=bitamed:bitamed ./db        /srv/db
+COPY --chown=bitamed:bitamed ./VERSION   /srv/VERSION
 
 USER bitamed
 ENV PYTHONPATH=/srv

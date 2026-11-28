@@ -12,6 +12,7 @@ from app.auth.sessions import get_redis
 from app.config import settings
 from app.db import engine
 from app.logbooks import routes as logbook_routes
+from app.version import get_version
 
 
 logger = logging.getLogger("bitamed.errors")
@@ -96,4 +97,4 @@ async def unhandled_error(request: Request, exc: Exception):
 
 @app.get("/healthz", include_in_schema=False)
 async def healthz() -> dict:
-    return {"status": "ok"}
+    return {"status": "ok", "version": get_version()}

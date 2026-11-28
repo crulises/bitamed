@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

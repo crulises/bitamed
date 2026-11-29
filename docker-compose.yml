@@ -86,6 +86,7 @@ services:
       - ./tests:/srv/tests:cached      # docker compose exec app pytest tests/
       - ./db:/srv/db:cached            # alembic.ini, migrations/, seed_analytes.sql
       - ./VERSION:/srv/VERSION:ro      # reported by /healthz
+      - ./pyproject.toml:/srv/pyproject.toml:ro  # pytest config
     depends_on:
       db:
         condition: service_healthy

@@ -32,9 +32,9 @@ from app.auth.sessions import (
     register_failed_login,
 )
 from app.config import settings
+from app.legal import current_legal as _current_legal
 from app.models.enums import LegalKind, UserStatus
 from app.models.identity import (
-    LegalDocument,
     RegistrationRequest,
     TermsAcceptance,
     UserAccount,
@@ -54,26 +54,6 @@ def _set_session_cookie(response: Response, raw_sid: str) -> None:
         samesite="lax",
         path="/",
     )
-
-
-async def _current_legal(db, kind: LegalKind, lang: str) -> LegalDocument:
-    """Latest effective version of a legal text, falling back to Spanish."""
-    stmt = (
-        select(LegalDocument)
-        .where(
-            LegalDocument.kind == kind,
-            LegalDocument.lang == lang,
-            LegalDocument.effective_from <= datetime.now(UTC),
-        )
-        .order_by(LegalDocument.effective_from.desc())
-        .limit(1)
-    )
-    doc = (await db.execute(stmt)).scalar_one_or_none()
-    if doc is None and lang != "es":
-        return await _current_legal(db, kind, "es")
-    if doc is None:
-        raise HTTPException(500, "No hay términos publicados. Cargá la versión inicial.")
-    return doc
 
 
 # -----------------------------------------------------------------------------

@@ -19,7 +19,9 @@ make demo                                    # optional: fake data, demo-*@examp
 - API docs and test console: http://localhost:8000/docs
 - `make help` lists every target: `up`, `down`, `logs`, `psql`, `test`, `test-db`, `lint`, `backup`, `restore-test`, `demo-reset`.
 - `make demo-reset` drops the development database and rebuilds it with demo data.
-- MinIO (phase 1) is not started by `make up`; use `make up-all` once its image is reachable.
+- SeaweedFS (S3, phase 1) is not started by `make up`; use `make up-all`, which also creates the buckets.
+- `make db-ui` starts Adminer, a web client for the database, at http://localhost:8080.
+- `make ci-local` runs what GitHub CI runs; `make hooks` runs it before every push.
 - Mail catcher: `docker compose --profile tools up -d mailpit` then http://localhost:8025
 - Tailwind watch: `docker compose --profile frontend up -d css`
 

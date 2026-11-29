@@ -10,8 +10,8 @@ BACKUP_DIR ?= backups
 # Tables whose row counts are recorded at backup time and checked on restore.
 CONTEOS := user_account logbook membership observation audit_log
 
-.PHONY: help env up up-all down setup logs psql shell migrate seed bootstrap admin-crear \
-        demo demo-reset test test-db lint ci backup restore-test \
+.PHONY: help env up up-all buckets db-ui down setup logs psql shell migrate seed bootstrap admin-crear \
+        demo demo-reset test test-db lint ci ci-local hooks backup restore-test \
         version bump-patch bump-minor bump-major changelog-draft
 
 help: ## List targets
@@ -25,13 +25,21 @@ env: ## Create .env with generated secrets (never overwrites an existing one)
 		sed -i.bak "s|^SECRET_KEY=.*|SECRET_KEY=$$(openssl rand -hex 32)|; s|^IP_HASH_SALT=.*|IP_HASH_SALT=$$(openssl rand -hex 32)|" .env && rm -f .env.bak; \
 		echo ".env created with fresh secrets"; fi
 
-up: env ## Start Postgres, Redis and the app (http://localhost:8000/docs). MinIO is phase 1, see up-all
+up: env ## Start Postgres, Redis and the app (http://localhost:8000/docs). SeaweedFS is phase 1, see up-all
 	$(COMPOSE) up -d db redis
 	$(COMPOSE) up -d --build --no-deps app
 	@echo "API docs: http://localhost:8000/docs"
 
-up-all: env ## Also start MinIO and its bucket setup (needed from phase 1)
+up-all: env ## Also start SeaweedFS (S3) and create the buckets (needed from phase 1)
 	$(COMPOSE) up -d --build
+	$(MAKE) buckets
+
+buckets: ## Create the S3 buckets in SeaweedFS (idempotent)
+	$(APP) python -m app.cli buckets
+
+db-ui: ## Start the Adminer web client for the database: http://localhost:8080
+	$(COMPOSE) --profile tools up -d adminer
+	@echo "Adminer: http://localhost:8080  (system PostgreSQL, server db, user bitamed, password bitamed, database bitamed)"
 
 down: ## Stop everything (data volumes are kept)
 	$(COMPOSE) down
@@ -93,6 +101,14 @@ ci:
 	ruff check app tests
 	alembic -c db/alembic.ini upgrade head
 	TEST_DATABASE_URL="$$DATABASE_URL" pytest tests -q
+
+# The same checks GitHub runs, against the local containers.
+ci-local: lint test-db ## Run locally what GitHub CI runs (lint and the full test suite)
+	@echo "ci-local OK"
+
+hooks: ## Install the pre-push hook that runs ci-local before every push
+	git config core.hooksPath .githooks
+	@echo "pre-push hook installed (skip once with: git push --no-verify)"
 
 # --- backup ----------------------------------------------------------------------
 

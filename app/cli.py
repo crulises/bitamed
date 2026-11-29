@@ -335,6 +335,31 @@ async def load_demo() -> None:
     )
 
 
+def create_buckets() -> None:
+    """Create the object-storage buckets (idempotent). Works on any S3 API."""
+    import os
+
+    import boto3
+    from botocore.exceptions import ClientError
+
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=os.environ["S3_ENDPOINT_URL"],
+        aws_access_key_id=os.environ["S3_ACCESS_KEY"],
+        aws_secret_access_key=os.environ["S3_SECRET_KEY"],
+        region_name=os.environ.get("S3_REGION", "us-east-1"),
+    )
+    for name in (os.environ["S3_BUCKET_ORIGINALS"], os.environ["S3_BUCKET_DERIVED"]):
+        try:
+            s3.create_bucket(Bucket=name)
+            print(f"bucket created: {name}")
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            if code not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+                raise
+            print(f"bucket exists: {name}")
+
+
 # --- entry point -------------------------------------------------------------
 
 
@@ -347,7 +372,12 @@ def main() -> None:
     a.add_argument("--name")
     a.add_argument("--password")
     sub.add_parser("demo")
+    sub.add_parser("buckets")
     args = parser.parse_args()
+
+    if args.command == "buckets":
+        create_buckets()
+        return
 
     async def run() -> None:
         try:

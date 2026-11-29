@@ -10,9 +10,7 @@ import uuid
 
 import httpx
 import pytest
-import pytest_asyncio
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 TEST_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL not set")
@@ -23,37 +21,6 @@ FORM = {
     "patient_family_name": "Ejemplo",
     "accept_consent": "true",
 }
-
-
-@pytest_asyncio.fixture
-async def env(monkeypatch):
-    from app import audit, db
-    from app.auth import sessions
-    from app.main import app
-
-    # The Redis client binds to the event loop it was created in, and every
-    # test gets its own loop.
-    monkeypatch.setattr(sessions, "_redis", None)
-
-    engine = create_async_engine(TEST_URL, hide_parameters=True)
-    maker = async_sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr(audit, "async_session", maker)
-    monkeypatch.setattr(db, "async_session", maker)
-
-    async with maker() as s:
-        await s.execute(
-            text(
-                "INSERT INTO legal_document "
-                "(kind, lang, version, effective_from, body_md, content_hash) "
-                "VALUES ('subject_consent', 'es', :v, now() - interval '1 day', 'texto', :h)"
-            ),
-            {"v": f"t-{uuid.uuid4().hex[:8]}", "h": uuid.uuid4().hex},
-        )
-        await s.commit()
-
-    yield app, maker
-    await sessions.get_redis().aclose()
-    await engine.dispose()
 
 
 async def _user(maker) -> uuid.UUID:
@@ -71,11 +38,21 @@ async def _user(maker) -> uuid.UUID:
     return uid
 
 
+class _Client(httpx.AsyncClient):
+    """Reusable across several `async with` blocks in one test."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+
 async def _client(app, uid) -> tuple[httpx.AsyncClient, str]:
     from app.auth.sessions import create_session
 
     raw, data = await create_session(uid)
-    c = httpx.AsyncClient(
+    c = _Client(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
         cookies={"bitamed_session": raw},

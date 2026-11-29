@@ -48,6 +48,32 @@ def make_slug(display_name: str) -> str:
     return f"{base}-{secrets.token_hex(4)}"
 
 
+def _parse_sex(value: str) -> str | None:
+    sex = value.strip().lower() or None
+    if sex is not None and sex not in _SEXES:
+        raise HTTPException(400, "Valor de sexo no válido.")
+    return sex
+
+
+def _parse_blood(value: str) -> str | None:
+    blood = value.strip().upper() or None
+    if blood is not None and blood not in _BLOOD_TYPES:
+        raise HTTPException(400, "Grupo sanguíneo no válido.")
+    return blood
+
+
+def _parse_birth(value: str) -> date | None:
+    if not value.strip():
+        return None
+    try:
+        birth = date.fromisoformat(value.strip())
+    except ValueError:
+        raise HTTPException(400, "Fecha de nacimiento no válida (AAAA-MM-DD).") from None
+    if birth > datetime.now(UTC).date():
+        raise HTTPException(400, "La fecha de nacimiento no puede ser futura.")
+    return birth
+
+
 def _logbook_summary(logbook: Logbook, role: MembershipRole) -> dict:
     return {
         "id": str(logbook.id),
@@ -88,20 +114,9 @@ async def create_logbook(
         )
     if default_locale not in _LOCALES:
         raise HTTPException(400, "Idioma no soportado.")
-    sex = patient_sex.strip().lower() or None
-    if sex is not None and sex not in _SEXES:
-        raise HTTPException(400, "Valor de sexo no válido.")
-    blood = blood_type.strip().upper() or None
-    if blood is not None and blood not in _BLOOD_TYPES:
-        raise HTTPException(400, "Grupo sanguíneo no válido.")
-    birth: date | None = None
-    if patient_birth_date.strip():
-        try:
-            birth = date.fromisoformat(patient_birth_date.strip())
-        except ValueError:
-            raise HTTPException(400, "Fecha de nacimiento no válida (AAAA-MM-DD).") from None
-        if birth > datetime.now(UTC).date():
-            raise HTTPException(400, "La fecha de nacimiento no puede ser futura.")
+    sex = _parse_sex(patient_sex)
+    blood = _parse_blood(blood_type)
+    birth = _parse_birth(patient_birth_date)
 
     consent_text = await current_legal(db, LegalKind.SUBJECT_CONSENT, default_locale)
     given = patient_given_name.strip()
@@ -225,3 +240,102 @@ async def get_logbook(
         if access.can(Permission.INVITE_MEMBER)
         else [],
     }
+
+
+@router.patch("/logbooks/{logbook_id}")
+async def update_logbook(
+    logbook_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    access: Annotated[AccessContext, Depends(require(Permission.EDIT_LOGBOOK_SETTINGS))],
+    _csrf: CsrfChecked,
+    display_name: Annotated[str | None, Form(min_length=1, max_length=80)] = None,
+    patient_given_name: Annotated[str | None, Form(min_length=1, max_length=120)] = None,
+    patient_family_name: Annotated[str | None, Form(min_length=1, max_length=120)] = None,
+    patient_birth_date: Annotated[str | None, Form()] = None,
+    patient_sex: Annotated[str | None, Form()] = None,
+    blood_type: Annotated[str | None, Form()] = None,
+    default_locale: Annotated[str | None, Form()] = None,
+) -> dict:
+    """Change only the fields that were sent. An empty value on an optional
+    field (birth date, sex, blood type) clears it."""
+    logbook = await db.get(Logbook, logbook_id)
+    if logbook is None:  # pragma: no cover - membership implies existence
+        raise HTTPException(404, "No encontrada.")
+
+    changed: list[str] = []
+
+    def _set(field: str, value) -> None:
+        if getattr(logbook, field) != value:
+            setattr(logbook, field, value)
+            changed.append(field)
+
+    if display_name is not None:
+        _set("display_name", display_name.strip())
+    if patient_given_name is not None:
+        _set("patient_given_name", patient_given_name.strip())
+    if patient_family_name is not None:
+        _set("patient_family_name", patient_family_name.strip())
+    if patient_birth_date is not None:
+        _set("patient_birth_date", _parse_birth(patient_birth_date))
+    if patient_sex is not None:
+        _set("patient_sex", _parse_sex(patient_sex))
+    if blood_type is not None:
+        _set("blood_type", _parse_blood(blood_type))
+    if default_locale is not None:
+        if default_locale not in _LOCALES:
+            raise HTTPException(400, "Idioma no soportado.")
+        _set("default_locale", default_locale)
+
+    if changed:
+        # Field names only. The values are clinical identity data and the
+        # audit log is append-only: whatever goes in stays there.
+        await record(
+            db,
+            action=AuditAction.LOGBOOK_SETTINGS_CHANGED,
+            actor_id=access.user_id,  # type: ignore[arg-type]
+            logbook_id=logbook_id,
+            entity_type="logbook",
+            entity_id=logbook_id,
+            detail={"fields": changed},
+            ip_hash=client_ip_hash(request),
+        )
+    return {"status": "ok", "changed": changed}
+
+
+@router.delete("/logbooks/{logbook_id}")
+async def delete_logbook(
+    logbook_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    access: Annotated[AccessContext, Depends(require(Permission.DELETE_LOGBOOK))],
+    _csrf: CsrfChecked,
+    confirm_name: Annotated[str, Form()],
+) -> dict:
+    """Permanent. Members, consent and (later) every record of the logbook go
+    with it through ON DELETE CASCADE. The caller must type the logbook's
+    display name, so a stray request cannot destroy it."""
+    logbook = await db.get(Logbook, logbook_id)
+    if logbook is None:  # pragma: no cover - membership implies existence
+        raise HTTPException(404, "No encontrada.")
+    if confirm_name.strip() != logbook.display_name:
+        raise HTTPException(
+            400, "El nombre escrito no coincide con el de la bitácora."
+        )
+
+    # The audit row outlives the logbook: its logbook_id is set to NULL by the
+    # foreign key, so the identifying facts go into entity_id and detail. The
+    # display name is not recorded; it names a person.
+    await record(
+        db,
+        action=AuditAction.LOGBOOK_DELETED,
+        actor_id=access.user_id,  # type: ignore[arg-type]
+        logbook_id=logbook_id,
+        entity_type="logbook",
+        entity_id=logbook_id,
+        detail={"slug": logbook.slug, "status": logbook.status.value},
+        ip_hash=client_ip_hash(request),
+    )
+    await db.flush()
+    await db.delete(logbook)
+    return {"status": "deleted"}

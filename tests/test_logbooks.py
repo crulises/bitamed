@@ -195,3 +195,110 @@ async def test_owner_reads_detail_with_permissions(env):
     assert "member.invite" in d["permissions"]
     assert d["assignable_roles"] == ["viewer", "commenter", "editor"]
     assert "patient_national_id" not in str(d)
+
+
+async def _member(app, maker, lid, role):
+    uid = await _user(maker)
+    async with maker() as s:
+        await s.execute(
+            text(
+                "INSERT INTO membership (logbook_id, user_id, role, joined_at) "
+                "VALUES (:l, :u, :r, now())"
+            ),
+            {"l": lid, "u": uid, "r": role},
+        )
+        await s.commit()
+    return (await _client(app, uid))[0]
+
+
+async def test_owner_updates_only_sent_fields_and_audits_names_only(env):
+    app, maker = env
+    c, _ = await _client(app, await _user(maker))
+    async with c:
+        lid = (await c.post("/logbooks", data=FORM)).json()["id"]
+        r = await c.patch(
+            f"/logbooks/{lid}", data={"display_name": "Papi", "blood_type": "o+"}
+        )
+        d = (await c.get(f"/logbooks/{lid}")).json()
+    assert r.status_code == 200 and sorted(r.json()["changed"]) == ["blood_type", "display_name"]
+    assert d["display_name"] == "Papi" and d["patient"]["blood_type"] == "O+"
+    assert d["patient"]["given_name"] == "Roberto"
+    async with maker() as s:
+        detail = (
+            await s.execute(
+                text(
+                    "SELECT detail::text FROM audit_log "
+                    "WHERE logbook_id = :l AND action = 'logbook.settings_changed'"
+                ),
+                {"l": lid},
+            )
+        ).scalar_one()
+    assert "Papi" not in detail and "O+" not in detail
+
+
+async def test_update_rejects_bad_values(env):
+    app, maker = env
+    c, _ = await _client(app, await _user(maker))
+    async with c:
+        lid = (await c.post("/logbooks", data=FORM)).json()["id"]
+        r1 = await c.patch(f"/logbooks/{lid}", data={"blood_type": "Z"})
+        r2 = await c.patch(f"/logbooks/{lid}", data={"default_locale": "xx"})
+    assert r1.status_code == 400 and r2.status_code == 400
+
+
+async def test_editor_cannot_update_or_delete(env):
+    app, maker = env
+    c, _ = await _client(app, await _user(maker))
+    async with c:
+        lid = (await c.post("/logbooks", data=FORM)).json()["id"]
+    e = await _member(app, maker, lid, "editor")
+    async with e:
+        r1 = await e.patch(f"/logbooks/{lid}", data={"display_name": "X"})
+        r2 = await e.request("DELETE", f"/logbooks/{lid}", data={"confirm_name": "Papá"})
+    assert r1.status_code == 403 and r2.status_code == 403
+    async with maker() as s:
+        denied = (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM audit_log "
+                    "WHERE logbook_id = :l AND action = 'auth.permission_denied'"
+                ),
+                {"l": lid},
+            )
+        ).scalar_one()
+    assert denied == 2
+
+
+async def test_delete_needs_matching_name_then_removes_everything(env):
+    app, maker = env
+    uid = await _user(maker)
+    c, _ = await _client(app, uid)
+    async with c:
+        lid = (await c.post("/logbooks", data=FORM)).json()["id"]
+        bad = await c.request("DELETE", f"/logbooks/{lid}", data={"confirm_name": "otro"})
+        ok = await c.request("DELETE", f"/logbooks/{lid}", data={"confirm_name": "Papá"})
+        after = await c.get(f"/logbooks/{lid}")
+    assert bad.status_code == 400 and ok.status_code == 200
+    assert after.status_code == 404
+    async with maker() as s:
+        left = (
+            await s.execute(
+                text(
+                    "SELECT (SELECT count(*) FROM logbook WHERE id = :l) + "
+                    "(SELECT count(*) FROM membership WHERE logbook_id = :l) + "
+                    "(SELECT count(*) FROM subject_consent WHERE logbook_id = :l)"
+                ),
+                {"l": lid},
+            )
+        ).scalar_one()
+        audit = (
+            await s.execute(
+                text(
+                    "SELECT detail::text, logbook_id FROM audit_log "
+                    "WHERE entity_id = :l AND action = 'logbook.deleted'"
+                ),
+                {"l": lid},
+            )
+        ).one()
+    assert left == 0
+    assert audit[1] is None and "Papá" not in audit[0]

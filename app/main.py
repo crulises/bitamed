@@ -11,6 +11,7 @@ from app.auth import routes as auth_routes
 from app.auth.sessions import get_redis
 from app.config import settings
 from app.db import engine
+from app.logbooks import consent as consent_routes
 from app.logbooks import members as member_routes
 from app.logbooks import routes as logbook_routes
 from app.version import get_version
@@ -40,6 +41,7 @@ app.include_router(logbook_routes.router)
 app.include_router(logbook_routes.invitations_router)
 app.include_router(member_routes.router)
 app.include_router(member_routes.accept_router)
+app.include_router(consent_routes.router)
 
 
 def apply_security_headers(request: Request, response: Response) -> None:

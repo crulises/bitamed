@@ -34,12 +34,21 @@ class Settings(BaseSettings):
     login_lockout_minutes: int = 15
 
     # --- invitations ------------------------------------------------------
-    invitation_ttl_hours: int = 168  # 7 days
+    invitation_ttl_hours: int = 336  # 14 days
     password_reset_ttl_minutes: int = 30
 
     # --- registration -----------------------------------------------------
     allow_open_registration: bool = False
     instance_admin_email: str = ""
+
+    # --- mail -------------------------------------------------------------
+    # Empty host disables sending. Development points at Mailpit.
+    smtp_host: str = ""
+    smtp_port: int = 1025
+    smtp_from: str = "bitamed@localhost"
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
 
     # --- privacy ----------------------------------------------------------
     # Raw IPs are never stored. This salt makes the hashes non-reversible

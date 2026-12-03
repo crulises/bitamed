@@ -12,9 +12,8 @@ invited email registers. The invited person registers, logs in and opens the
 link. An invitation therefore survives until it is used, revoked or expires
 (14 days), whether or not an account exists when it is created.
 
-There is no mailer yet. Outside production the response carries `accept_url`
-so the flow can be exercised by hand; in production nothing is returned until
-mail delivery exists, which is the point at which this must change.
+The token reaches the invitee by mail. Outside production the response also
+carries `accept_url` and `token` so the flow can be exercised by hand.
 """
 
 from __future__ import annotations
@@ -23,10 +22,19 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Request,
+    status,
+)
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from app import mail
 from app.audit import AuditAction, record
 from app.auth.dependencies import CsrfChecked, CurrentUser, Db, client_ip_hash, require
 from app.auth.permissions import AccessContext, Permission, assignable_roles
@@ -39,7 +47,7 @@ from app.security import generate_token, hash_token
 router = APIRouter(tags=["members"])
 accept_router = APIRouter(tags=["invitations"])
 
-INVITATION_TTL = timedelta(days=14)
+INVITATION_TTL = timedelta(hours=settings.invitation_ttl_hours)
 _INVALID = "Invitación no válida o vencida."
 
 
@@ -58,7 +66,9 @@ def _assignable(role: MembershipRole) -> MembershipRole:
 async def invite(
     logbook_id: uuid.UUID,
     request: Request,
+    background: BackgroundTasks,
     db: Db,
+    user: CurrentUser,
     access: Annotated[AccessContext, Depends(require(Permission.INVITE_MEMBER))],
     _csrf: CsrfChecked,
     email: Annotated[str, Form(min_length=3, max_length=254)],
@@ -112,6 +122,20 @@ async def invite(
         entity_id=inv.id,
         detail={"role": role.value},  # not the email: it is personal data
         ip_hash=client_ip_hash(request),
+    )
+
+    logbook = await db.get(Logbook, logbook_id)
+    # Runs after the response, therefore after the commit.
+    background.add_task(
+        mail.send,
+        mail.invitation_mail(
+            to=email,
+            locale=logbook.default_locale,
+            inviter=user.display_name,
+            role=role.value,
+            token=token,
+            days=INVITATION_TTL.days,
+        ),
     )
 
     out: dict = {

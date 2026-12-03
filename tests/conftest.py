@@ -15,6 +15,7 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 
 # --- database-backed route tests ---------------------------------------------
 
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
@@ -22,6 +23,18 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # no
 import uuid  # noqa: E402
 
 TEST_URL = os.environ.get("TEST_DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch):
+    """No test ever talks to a mail server; sent messages are collected here."""
+    from app import mail
+    from app.config import settings
+
+    sent: list = []
+    monkeypatch.setattr(settings, "smtp_host", "test.invalid")
+    monkeypatch.setattr(mail, "_deliver", sent.append)
+    return sent
 
 
 @pytest_asyncio.fixture

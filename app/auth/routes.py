@@ -11,10 +11,19 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from app import mail
 from app.audit import AuditAction, record, record_independent
 from app.auth.dependencies import (
     CsrfChecked,
@@ -183,6 +192,7 @@ async def list_registrations(admin: InstanceAdmin, db: Db) -> list[dict]:
 @router.post("/admin/registrations/{request_id}/approve")
 async def approve_registration(
     request: Request,
+    background: BackgroundTasks,
     request_id: uuid.UUID,
     admin: InstanceAdmin,
     db: Db,
@@ -223,12 +233,14 @@ async def approve_registration(
         entity_type="user_account", entity_id=user.id,
         detail={"email": req.email}, ip_hash=client_ip_hash(request),
     )
+    background.add_task(mail.send, mail.approved_mail(to=req.email, locale=req.locale))
     return {"status": "approved", "user_id": str(user.id)}
 
 
 @router.post("/admin/registrations/{request_id}/reject")
 async def reject_registration(
     request: Request,
+    background: BackgroundTasks,
     request_id: uuid.UUID,
     admin: InstanceAdmin,
     db: Db,
@@ -249,6 +261,7 @@ async def reject_registration(
         db, action=AuditAction.USER_REJECTED, actor_id=admin.id,
         detail={"email": req.email}, ip_hash=client_ip_hash(request),
     )
+    background.add_task(mail.send, mail.rejected_mail(to=req.email, locale=req.locale))
     return {"status": "rejected"}
 
 

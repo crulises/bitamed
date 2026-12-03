@@ -131,13 +131,13 @@ services:
       - node_modules:/srv/node_modules
     profiles: ["frontend"]   # docker compose --profile frontend up
 
-  # Local mail catcher, for invitations and password resets.
+  # Local mail catcher: every message the app sends in development lands here
+  # and none leaves the machine. Web inbox on http://localhost:8025.
   mailpit:
     image: axllent/mailpit:latest
     ports:
       - "8025:8025"   # web UI
       - "1025:1025"   # SMTP
-    profiles: ["tools"]
 
   # Web client for the database (dev only). Server is pre-filled; log in with
   # system PostgreSQL, user bitamed, password bitamed, database bitamed.

@@ -25,6 +25,7 @@ from app.audit import AuditAction, record
 from app.auth.dependencies import CsrfChecked, CurrentUser, Db, client_ip_hash, require
 from app.auth.permissions import AccessContext, Permission, assignable_roles
 from app.legal import current_legal
+from app.logbooks.locking import lock_as_owner
 from app.models.enums import ConsentCapacity, LegalKind, LogbookStatus, MembershipRole
 from app.models.logbook import Logbook, Membership, SubjectConsent
 
@@ -315,9 +316,7 @@ async def delete_logbook(
     """Permanent. Members, consent and (later) every record of the logbook go
     with it through ON DELETE CASCADE. The caller must type the logbook's
     display name, so a stray request cannot destroy it."""
-    logbook = await db.get(Logbook, logbook_id)
-    if logbook is None:  # pragma: no cover - membership implies existence
-        raise HTTPException(404, "No encontrada.")
+    logbook = await lock_as_owner(db, access)
     if confirm_name.strip() != logbook.display_name:
         raise HTTPException(
             400, "El nombre escrito no coincide con el de la bitácora."

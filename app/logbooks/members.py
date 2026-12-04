@@ -39,6 +39,7 @@ from app.audit import AuditAction, record
 from app.auth.dependencies import CsrfChecked, CurrentUser, Db, client_ip_hash, require
 from app.auth.permissions import AccessContext, Permission, assignable_roles
 from app.config import settings
+from app.logbooks.locking import lock_as_owner
 from app.models.enums import LogbookStatus, MembershipRole
 from app.models.identity import UserAccount
 from app.models.logbook import Invitation, Logbook, Membership
@@ -341,6 +342,7 @@ async def change_role(
     role: Annotated[MembershipRole, Form()],
 ) -> dict:
     _assignable(role)
+    await lock_as_owner(db, access)
     m = await _target_member(db, logbook_id, user_id)
     previous = m.role
     if previous is not role:
@@ -367,6 +369,7 @@ async def remove_member(
     access: Annotated[AccessContext, Depends(require(Permission.REMOVE_MEMBER))],
     _csrf: CsrfChecked,
 ) -> dict:
+    await lock_as_owner(db, access)
     m = await _target_member(db, logbook_id, user_id)
     await db.delete(m)
     await record(

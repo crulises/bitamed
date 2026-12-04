@@ -20,6 +20,7 @@ make demo                                    # optional: fake data, demo-*@examp
 - `make help` lists every target: `up`, `down`, `logs`, `psql`, `test`, `test-db`, `lint`, `backup`, `restore-test`, `demo-reset`.
 - `make demo-reset` drops the development database and rebuilds it with demo data.
 - SeaweedFS (S3, phase 1) is not started by `make up`; use `make up-all`, which also creates the buckets.
+- `make up` also starts Mailpit: every mail the app sends in development is caught at http://localhost:8025.
 - `make db-ui` starts Adminer, a web client for the database, at http://localhost:8080.
 - `make ci-local` runs what GitHub CI runs; `make hooks` runs it before every push.
 - Mail catcher: `docker compose --profile tools up -d mailpit` then http://localhost:8025

@@ -26,9 +26,9 @@ env: ## Create .env with generated secrets (never overwrites an existing one)
 		echo ".env created with fresh secrets"; fi
 
 up: env ## Start Postgres, Redis and the app (http://localhost:8000/docs). SeaweedFS is phase 1, see up-all
-	$(COMPOSE) up -d db redis
+	$(COMPOSE) up -d db redis mailpit
 	$(COMPOSE) up -d --build --no-deps app
-	@echo "API docs: http://localhost:8000/docs"
+	@echo "API docs: http://localhost:8000/docs   Mail inbox: http://localhost:8025"
 
 up-all: env ## Also start SeaweedFS (S3) and create the buckets (needed from phase 1)
 	$(COMPOSE) up -d --build

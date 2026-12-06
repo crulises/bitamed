@@ -4,8 +4,8 @@
 --
 -- This file is documentation, not executable migration code: it is a
 -- regenerated snapshot of the schema as of the latest migration, kept for
--- onboarding and for the health-agent metadata goal described in
--- CLAUDE.md. The database is actually built by db/migrations/ (Alembic).
+-- onboarding and as metadata for the health-agent goal. The database is
+-- actually built by db/migrations/ (Alembic).
 -- Keep this in sync by hand when a migration lands.
 --
 -- Naming: English throughout. FHIR-inspired resource names where a mapping

@@ -80,9 +80,9 @@ async def unhandled_error(request: Request, exc: Exception):
     # they leak schema details, and here the schema describes medical records.
     #
     # The cause goes to the log instead. Method and path only: no query
-    # string, no body, no headers, because any of them can carry clinical data
-    # and CLAUDE.md forbids writing it to logs. Database parameters are
-    # stripped from SQLAlchemy messages by the engine (hide_parameters).
+    # string, no body, no headers, because any of them can carry clinical data,
+    # which must never be written to logs. Database parameters are stripped
+    # from SQLAlchemy messages by the engine (hide_parameters).
     request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex[:12]
     logger.error(
         "unhandled exception request_id=%s %s %s",

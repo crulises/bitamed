@@ -3,7 +3,7 @@
 Only the enums phase 2 (auth, roles, permissions) code touches are defined
 here. The rest of the schema's enums (study_type, observation_status,
 share_scope, ...) belong to phases 1 and 3, whose ORM models don't exist
-yet — see the "ORM models cover only part of the schema" note in CLAUDE.md.
+yet: the ORM models cover only part of the schema.
 
 Member values must match the Postgres enum labels exactly; app.models.base
 .pg_enum() stores .value, not .name.

@@ -1,0 +1,160 @@
+# bitamed - development environment
+#
+# Identical on Windows (WSL2) and macOS. The images below all publish
+# linux/amd64 and linux/arm64, so Apple Silicon runs natively with no
+# emulation. Do not pin `platform:` unless you hit a specific problem.
+#
+#   docker compose up -d
+#   docker compose exec app alembic -c db/alembic.ini upgrade head
+#   docker compose exec app psql postgresql://bitamed:bitamed@db:5432/bitamed -f db/seed_analytes.sql
+#   open http://localhost:8000
+#
+# Everything here is dev-only: passwords are trivial, ports are published,
+# SeaweedFS runs unencrypted. Production overrides live in a separate file.
+#
+# Postgres starts empty on a fresh volume: nothing in this file runs schema
+# or seed SQL automatically, so a new migration never means editing this
+# file too. See db/alembic.ini and db/migrations/.
+
+name: bitamed
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bitamed
+      POSTGRES_PASSWORD: bitamed
+      POSTGRES_DB: bitamed
+      # Deterministic collation, so index behaviour matches production
+      # regardless of the developer's host locale.
+      POSTGRES_INITDB_ARGS: "--locale=C.UTF-8 --encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bitamed -d bitamed"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible object storage (same choice as almacenero). Buckets are
+  # created with `make buckets` (boto3), so nothing here is vendor specific.
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.port=8333"]
+    ports:
+      - "8333:8333"   # S3 API
+    volumes:
+      - seaweedfs_data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0 --port 8000
+      --reload --reload-dir /srv/app
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/srv/app:cached          # live reload
+      - ./templates:/srv/templates:cached
+      - ./static:/srv/static:cached
+      - ./tests:/srv/tests:cached      # docker compose exec app pytest tests/
+      - ./db:/srv/db:cached            # alembic.ini, migrations/, seed_analytes.sql
+      - ./VERSION:/srv/VERSION:ro      # reported by /healthz
+      - ./pyproject.toml:/srv/pyproject.toml:ro  # pytest config
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  # Ingestion worker: OpenCV preprocessing, ocrmypdf, extraction.
+  # Same image as app, different entrypoint, so OCR binaries exist in one
+  # place only. Scale with: docker compose up -d --scale worker=3
+  #
+  # Commented out: app/worker.py does not exist yet (phase 1, not started).
+  # Uncomment once it does.
+  # worker:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #     target: dev
+  #   command: ["arq", "app.worker.WorkerSettings"]
+  #   env_file: .env
+  #   volumes:
+  #     - ./app:/srv/app:cached
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+  #     seaweedfs:
+  #       condition: service_healthy
+
+  # Tailwind in watch mode. Not needed in production, where the CSS is built
+  # once into the image.
+  css:
+    image: node:22-alpine
+    working_dir: /srv
+    command: >
+      sh -c "npm install &&
+             npx tailwindcss -i ./static/src/app.css -o ./static/dist/app.css --watch"
+    volumes:
+      - ./:/srv
+      - node_modules:/srv/node_modules
+    profiles: ["frontend"]   # docker compose --profile frontend up
+
+  # Local mail catcher: every message the app sends in development lands here
+  # and none leaves the machine. Web inbox on http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # web UI
+      - "1025:1025"   # SMTP
+
+  # Web client for the database (dev only). Server is pre-filled; log in with
+  # system PostgreSQL, user bitamed, password bitamed, database bitamed.
+  adminer:
+    image: adminer:latest
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+      ADMINER_DESIGN: pepa-linha-dark
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+volumes:
+  db_data:
+  redis_data:
+  seaweedfs_data:
+  node_modules:

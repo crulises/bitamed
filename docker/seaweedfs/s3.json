@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "bitamed",
+      "credentials": [
+        { "accessKey": "bitamed", "secretKey": "bitamed-dev-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

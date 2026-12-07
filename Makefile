@@ -86,13 +86,13 @@ lint: ## Static checks (formatting is not enforced on existing files)
 	$(APP) ruff check app tests
 
 test: ## Unit tests (database tests are skipped)
-	$(APP) pytest tests -q
+	$(COMPOSE) exec -T -e PYTHONPATH= app pytest tests -q
 
 test-db: ## Everything, including database tests, in a throwaway database
 	@$(DB) psql -U $(DB_USER) -d postgres -c "DROP DATABASE IF EXISTS bitamed_test WITH (FORCE)" -c "CREATE DATABASE bitamed_test" >/dev/null
 	@url="postgresql+asyncpg://bitamed:bitamed@db:5432/bitamed_test"; \
 	$(COMPOSE) exec -T -e DATABASE_URL=$$url app alembic -c db/alembic.ini upgrade head >/dev/null && \
-	$(COMPOSE) exec -T -e TEST_DATABASE_URL=$$url app pytest tests -q; rc=$$?; \
+	$(COMPOSE) exec -T -e PYTHONPATH= -e TEST_DATABASE_URL=$$url app pytest tests -q; rc=$$?; \
 	$(DB) psql -U $(DB_USER) -d postgres -c "DROP DATABASE IF EXISTS bitamed_test WITH (FORCE)" >/dev/null; exit $$rc
 
 # What CI runs on a runner with Postgres and Redis services. DATABASE_URL and

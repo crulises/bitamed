@@ -3,5 +3,7 @@
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# So `pytest` finds the app package without PYTHONPATH (CI runners, fresh clones).
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
